@@ -1,15 +1,15 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { 
-  Loader2, Settings2, FolderOpen, Save, Plus 
+  Loader2, Settings2, FolderOpen, Save, ArrowLeft 
 } from 'lucide-react';
 
 // Import Types
 import { 
-  Wedding, Section, CanvasElement, ElementType, ElementSettings 
+  Wedding, Section, CanvasElement, ElementType 
 } from '@/types/wedding';
 
 // Import Modules
@@ -25,6 +25,7 @@ const isVideoUrl = (url: string) => /\.(mp4|webm|ogg|mov)$/i.test(url);
 
 export default function AdminEditorPage() {
   const params = useParams();
+  const router = useRouter();
   const slug = params?.slug as string;
 
   const [wedding, setWedding] = useState<Wedding | null>(null);
@@ -38,11 +39,22 @@ export default function AdminEditorPage() {
   // Quản lý mục tiêu của Thư viện ảnh
   const [libraryTarget, setLibraryTarget] = useState<'element' | 'section-bg' | 'env-bg' | 'env-seal'>('element');
 
-  // --- 1. FETCH DỮ LIỆU ---
+  // --- 1. FETCH DỮ LIỆU & KIỂM TRA BẢO MẬT ---
   const fetchWeddingData = useCallback(async () => {
     if (!slug) return;
     setLoading(true);
+    
     try {
+      // BƯỚC BẢO MẬT: Kiểm tra xem Admin có đang đăng nhập hợp lệ không
+      const { data: { session }, error: authError } = await supabase.auth.getSession();
+      
+      if (authError || !session) {
+        alert("🔒 Bạn chưa đăng nhập hoặc phiên làm việc đã hết hạn.");
+        router.push('/admin/login');
+        return;
+      }
+
+      // Kéo dữ liệu dự án nếu xác thực thành công
       const { data, error } = await supabase
         .from('weddings')
         .select('*, sections(*)')
@@ -50,31 +62,44 @@ export default function AdminEditorPage() {
         .order('order_index', { foreignTable: 'sections', ascending: true })
         .single();
 
-      if (error) throw error;
+      if (error) {
+        // Nếu dính lỗi RLS (không có quyền xem) hoặc không tìm thấy slug
+        throw error;
+      }
 
       if (data) {
         const weddingData = data as Wedding;
+        
+        // Bổ sung các giá trị mặc định cho Envelope
         if (!weddingData.envelope_settings) {
           weddingData.envelope_settings = {
             theme_color: '#E14D45',
-            invitation_text: '',
+            invitation_text: 'Kính mời',
             seal_content: '❤️',
             is_enabled: false,
             opening_type: 'envelope',
-            button_text: 'Mở thiệp'
-          } as any;
+            button_text: 'Mở thiệp',
+            layout_style: 'bottom',
+            text_color: '#ffffff',
+            groom_name: weddingData.groom_name,
+            bride_name: weddingData.bride_name,
+            font_family: 'Playfair Display',
+          };
         }
         setWedding(weddingData);
+        
         if (weddingData.sections?.length > 0 && !activeSectionId) {
           setActiveSectionId(weddingData.sections[0].id);
         }
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Fetch Error:", err);
+      alert("⚠️ Không tìm thấy dự án hoặc bạn không có quyền truy cập (Bị chặn bởi RLS)!");
+      router.push('/admin/dashboard');
     } finally {
       setLoading(false);
     }
-  }, [slug, activeSectionId]);
+  }, [slug, activeSectionId, router]);
 
   useEffect(() => {
     fetchWeddingData();
@@ -86,8 +111,6 @@ export default function AdminEditorPage() {
   );
 
   // --- 2. LOGIC SECTION ---
-  
-  // Cập nhật thông tin Section (Màu nền, Ảnh nền...)
   const handleUpdateSection = useCallback((sectionId: string, updates: Partial<Section>) => {
     setWedding(prev => {
       if (!prev) return prev;
@@ -98,15 +121,10 @@ export default function AdminEditorPage() {
     });
   }, []);
 
-  // Thay đổi thứ tự Section (Kéo thả)
   const handleReorderSections = (newSections: Section[]) => {
     setWedding(prev => {
       if (!prev) return null;
-      // Cập nhật lại index dựa trên mảng mới
-      const reordered = newSections.map((s, idx) => ({
-        ...s,
-        order_index: idx
-      }));
+      const reordered = newSections.map((s, idx) => ({ ...s, order_index: idx }));
       return { ...prev, sections: reordered };
     });
   };
@@ -121,19 +139,21 @@ export default function AdminEditorPage() {
         .insert([{
           wedding_id: wedding.id,
           order_index: nextOrder,
-          bg_type: 'color', // Mặc định là layout màu
+          bg_type: 'color', 
           bg_url: '',
           bg_color: '#050505', 
           elements: []
         }])
-        .select()
-        .single();
+        .select();
 
-      if (error) throw error;
-      setWedding(prev => prev ? { ...prev, sections: [...prev.sections, data as Section] } : null);
-      setActiveSectionId(data.id);
-    } catch (err) {
-      console.error(err);
+      if (error) throw new Error(error.message);
+      if (!data || data.length === 0) throw new Error("Tạo trang thành công nhưng không thể đọc lại dữ liệu. Vui lòng kiểm tra quyền RLS.");
+
+      const newSection = data[0] as Section;
+      setWedding(prev => prev ? { ...prev, sections: [...prev.sections, newSection] } : null);
+      setActiveSectionId(newSection.id);
+    } catch (err: any) {
+      alert(`Không thể thêm trang mới:\n${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -144,15 +164,16 @@ export default function AdminEditorPage() {
     setIsSaving(true);
     try {
       const { error } = await supabase.from('sections').delete().eq('id', id);
-      if (error) throw error;
+      if (error) throw new Error(error.message);
+      
       setWedding(prev => {
         if (!prev) return null;
         const filtered = prev.sections.filter(s => s.id !== id);
         if (activeSectionId === id) setActiveSectionId(filtered.length > 0 ? filtered[0].id : null);
         return { ...prev, sections: filtered };
       });
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      alert(`Không thể xóa trang:\n${err.message}`);
     } finally {
       setIsSaving(false);
     }
@@ -226,17 +247,18 @@ export default function AdminEditorPage() {
         width: defaultWidth, 
         animation: { type: 'fade-up', duration: 0.8, delay: 0 },
         ...(type === 'TEXT' ? { content: 'Nhập nội dung...', color: '#ffffff', fontSize: 4 } : {}),
-        ...(type === 'IMAGE' ? { 
-          imageUrl: '', 
-          objectFit: 'cover', 
-          videoConfig: { autoPlay: false, muted: true, loop: true, controls: false } 
-        } : {}),
+        ...(type === 'IMAGE' ? { imageUrl: '', objectFit: 'cover', videoConfig: { autoPlay: false, muted: true, loop: true, controls: false } } : {}),
         ...(type === 'PHOTO_ALBUM' ? { images: [], albumLayout: 'grid' } : {}),
         ...(type === 'MAP' ? { mapUrl: '' } : {}),
         ...(type === 'RSVP_FORM' ? { buttonText: 'Xác nhận tham dự', questions: [] } : {})
       }
     };
-    setWedding(prev => prev ? { ...prev, sections: prev.sections.map(s => s.id === activeSectionId ? { ...s, elements: [...s.elements, newEl] } : s) } : null);
+    
+    setWedding(prev => prev ? { 
+      ...prev, 
+      sections: prev.sections.map(s => s.id === activeSectionId ? { ...s, elements: [...s.elements, newEl] } : s) 
+    } : null);
+    
     setSelectedElementId(newEl.id);
     setRightTab('properties');
   };
@@ -252,9 +274,8 @@ export default function AdminEditorPage() {
           envelope_settings: wedding.envelope_settings || {}
         })
         .eq('id', wedding.id);
-      if (wError) throw wError;
+      if (wError) throw new Error(wError.message);
 
-      // Lưu chi tiết từng section (bao gồm cả bg_color và order_index mới)
       const sectionPromises = wedding.sections.map(s => 
         supabase.from('sections').update({ 
           elements: s.elements, 
@@ -265,7 +286,8 @@ export default function AdminEditorPage() {
         }).eq('id', s.id)
       );
       await Promise.all(sectionPromises);
-      alert("🎉 Dự án đã được đồng bộ và lưu thành công!");
+      
+      alert("🎉 Dự án đã được lưu thành công!");
     } catch (err: any) {
       alert(`Lỗi hệ thống: ${err.message}`);
     } finally {
@@ -288,16 +310,13 @@ export default function AdminEditorPage() {
   return (
     <div className="h-screen w-full bg-[#050505] flex overflow-hidden antialiased select-none">
       
-      {/* SIDEBAR TRÁI: Quản lý Storyboard & Envelope */}
+      {/* SIDEBAR TRÁI */}
       <div className="w-72 border-r border-white/5 flex flex-col bg-[#0a0a0a] z-30">
         <div className="flex-1 overflow-y-auto p-0 custom-scrollbar">
           <SectionManager 
             sections={wedding.sections} 
             activeId={activeSectionId} 
-            onSelect={(id: string) => { 
-              setActiveSectionId(id); 
-              setSelectedElementId(null); 
-            }}
+            onSelect={(id) => { setActiveSectionId(id); setSelectedElementId(null); }}
             onAddSection={handleAddSection}
             onDeleteSection={handleDeleteSection}
             onUpdateSection={handleUpdateSection}
@@ -320,14 +339,24 @@ export default function AdminEditorPage() {
 
       {/* TRUNG TÂM: Editor Canvas */}
       <div className="flex-1 flex flex-col relative bg-[#080808]">
-        <header className="h-14 border-b border-white/5 flex items-center justify-between px-6 bg-[#0d0d0f]/80 backdrop-blur-md z-40">
-          <div className="flex flex-col">
-            <span className="text-[9px] font-black uppercase tracking-[0.2em] text-yellow-500/50">Wedding Canvas Creator</span>
-            <span className="text-white font-serif italic text-sm mt-0.5">{wedding.groom_name} & {wedding.bride_name}</span>
-          </div>
+        <header className="h-14 border-b border-white/5 flex items-center justify-between px-4 bg-[#0d0d0f]/80 backdrop-blur-md z-40">
           <div className="flex items-center gap-4">
+            <button 
+              onClick={() => router.push('/admin/dashboard')}
+              className="p-2 hover:bg-white/10 rounded-lg text-zinc-400 hover:text-white transition-colors"
+              title="Quay lại Dashboard"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+            <div className="flex flex-col">
+              <span className="text-[9px] font-black uppercase tracking-[0.2em] text-yellow-500/50">Wedding Canvas Creator</span>
+              <span className="text-white font-serif italic text-sm mt-0.5">{wedding.groom_name} & {wedding.bride_name}</span>
+            </div>
+          </div>
+          
+          <div className="flex items-center gap-3">
             <button onClick={() => setShowSafeZone(!showSafeZone)} className={`text-[9px] font-black uppercase px-4 py-2 rounded-xl border transition-all ${showSafeZone ? 'border-yellow-500 text-yellow-500 bg-yellow-500/5' : 'border-zinc-800 text-zinc-600'}`}>Vùng an toàn</button>
-            <button onClick={handleSaveProject} disabled={isSaving} className="px-8 py-2.5 bg-yellow-500 hover:bg-yellow-400 disabled:bg-zinc-800 text-black rounded-full text-[10px] font-black uppercase flex items-center gap-2 shadow-lg transition-all active:scale-95">
+            <button onClick={handleSaveProject} disabled={isSaving} className="px-6 py-2.5 bg-yellow-500 hover:bg-yellow-400 disabled:bg-zinc-800 text-black rounded-full text-[10px] font-black uppercase flex items-center gap-2 shadow-lg transition-all active:scale-95">
               {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />} Lưu dự án
             </button>
           </div>
@@ -342,9 +371,9 @@ export default function AdminEditorPage() {
               themeColor={masterThemeColor} 
               onReorderElements={(els) => setWedding(prev => prev ? { ...prev, sections: prev.sections.map(s => s.id === activeSectionId ? { ...s, elements: els } : s) } : null)} 
               onAddElement={handleAddElement} 
-              onSelectElement={(id: string | null) => setSelectedElementId(id)} 
+              onSelectElement={(id) => setSelectedElementId(id)} 
               onUpdateElement={handleUpdateElement} 
-              onDeleteElement={(id: string) => { 
+              onDeleteElement={(id) => { 
                 setWedding(prev => prev ? { ...prev, sections: prev.sections.map(s => s.id === activeSectionId ? { ...s, elements: s.elements.filter(e => e.id !== id) } : s) } : null); 
                 setSelectedElementId(null); 
               }} 
@@ -355,7 +384,7 @@ export default function AdminEditorPage() {
         </main>
       </div>
 
-      {/* SIDEBAR PHẢI: Properties & Assets */}
+      {/* SIDEBAR PHẢI */}
       <div className="w-80 flex flex-col border-l border-white/5 bg-[#0d0d0f] z-30 shadow-2xl">
         <div className="grid grid-cols-2 h-14 border-b border-white/5 p-1.5 gap-1.5 bg-black/20">
           <button onClick={() => setRightTab('properties')} className={`flex items-center justify-center gap-2 text-[10px] uppercase font-black rounded-xl transition-all ${rightTab === 'properties' ? 'text-yellow-500 bg-white/[0.05]' : 'text-zinc-600'}`}><Settings2 className="w-3.5 h-3.5" /> Thuộc tính</button>
@@ -368,7 +397,7 @@ export default function AdminEditorPage() {
               selectedElement={selectedElement} 
               themeColor={masterThemeColor} 
               onUpdate={(updates) => { if (selectedElementId) handleUpdateElement(selectedElementId, updates); }} 
-              onDelete={(id: string) => { 
+              onDelete={(id) => { 
                 setWedding(prev => prev ? { ...prev, sections: prev.sections.map(s => s.id === activeSectionId ? { ...s, elements: s.elements.filter(e => e.id !== id) } : s) } : null); 
                 setSelectedElementId(null); 
               }} 

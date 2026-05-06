@@ -6,9 +6,9 @@ import DynamicElement from '../shared/DynamicElement';
 
 interface Props {
   section: Section;
-  hideElements?: boolean; // Công tắc để Admin không bị hiện 2 hình (bóng ma)
-  themeColor?: string;    // FIX LỖI: Khai báo để nhận màu từ Master Theme
-  weddingId: string;      // FIX LỖI: Khai báo để nhận ID truyền từ file page.tsx
+  hideElements?: boolean;
+  themeColor?: string;
+  weddingId: string;
 }
 
 export default function CanvasSkeleton({ 
@@ -22,7 +22,13 @@ export default function CanvasSkeleton({
       
       {/* 1. LAYER 0: NỀN (Full Background) */}
       <div className="absolute inset-0 z-0">
-        {section.bg_type === 'video' ? (
+        {/* KIỂM TRA ĐIỀU KIỆN BG_TYPE RÕ RÀNG VÀ CHẶN URL RỖNG */}
+        {section.bg_type === 'color' ? (
+          <div 
+            className="w-full h-full opacity-100" 
+            style={{ backgroundColor: section.bg_color || '#050505' }} 
+          />
+        ) : section.bg_type === 'video' && section.bg_url ? (
           <video 
             src={section.bg_url} 
             autoPlay 
@@ -31,13 +37,14 @@ export default function CanvasSkeleton({
             playsInline 
             className="w-full h-full object-cover opacity-100" 
           />
-        ) : (
+        ) : section.bg_url ? (
           <img 
             src={section.bg_url} 
             className="w-full h-full object-cover opacity-100" 
             alt="wedding background" 
           />
-        )}
+        ) : null}
+        
         <div className="absolute inset-0 bg-black/10 pointer-events-none" />
       </div>
 
@@ -58,18 +65,12 @@ export default function CanvasSkeleton({
                 key={el.id}
                 className="absolute"
                 style={{
-                  /* Tọa độ % tính từ top-left của khung 9:16.
-                    Khớp hoàn toàn với logic kéo thả từ Editor.
-                  */
                   left: `${el.x}%`,
                   top: `${el.y}%`,
                   width: `${el.settings.width}%`,
                   zIndex: el.zIndex,
                 }}
               >
-                {/* TRUYỀN TIẾP: Đưa weddingId và themeColor xuống DynamicElement 
-                  để Sổ lưu bút có thể lưu lượt thả tim và đổi màu theo ý muốn.
-                */}
                 <DynamicElement 
                   element={el} 
                   weddingId={weddingId} 
