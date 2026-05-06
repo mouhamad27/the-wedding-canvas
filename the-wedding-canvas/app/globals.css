@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+  
+  /* Mapping Font từ Layout sang CSS Variables dễ dùng */
+  --font-wedding-serif: var(--font-playfair);
+  --font-wedding-script: var(--font-pinyon);
+  --font-wedding-sans: var(--font-montserrat);
+  --font-wedding-royal: var(--font-cinzel);
+  --font-wedding-hand: var(--font-dancing);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  
+  /* Đưa font vào hệ thống Theme của Tailwind */
+  --font-playfair: var(--font-wedding-serif);
+  --font-pinyon: var(--font-wedding-script);
+  --font-montserrat: var(--font-wedding-sans);
+  --font-cinzel: var(--font-wedding-royal);
+  --font-dancing: var(--font-wedding-hand);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+/* Reset & Cơ bản */
+body {
+  background: var(--background);
+  color: var(--foreground);
+  @apply antialiased overflow-x-hidden;
+}
+
+/* --- HỆ THỐNG UTILITIES CHO WEDDING CANVAS --- */
+
+@layer utilities {
+  /* Khung tham chiếu chuẩn 9:16 cho mọi thiết bị */
+  .canvas-container {
+    @apply relative overflow-hidden mx-auto shadow-2xl bg-black;
+    aspect-ratio: 9 / 16;
+    height: 100dvh; 
+  }
+
+  /* Nền Cinematic (Ảnh/Video) */
+  .cinematic-bg {
+    @apply w-full h-full object-cover pointer-events-none select-none;
+  }
+
+  /* Hiệu ứng Glassmorphism (Kính mờ sang trọng) */
+  .glass-effect {
+    background: rgba(255, 255, 255, 0.05);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  /* Typography Helper Classes - Để bạn gọi nhanh trong code */
+  .text-wedding-serif { font-family: var(--font-wedding-serif), serif; }
+  .text-wedding-script { font-family: var(--font-wedding-script), cursive; }
+  .text-wedding-sans { font-family: var(--font-wedding-sans), sans-serif; }
+  .text-wedding-royal { font-family: var(--font-wedding-royal), serif; }
+  .text-wedding-hand { font-family: var(--font-wedding-hand), cursive; }
+
+  /* Custom Scrollbar cho Editor (Dark Mode Style) */
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 4px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-track {
+    @apply bg-transparent;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    @apply bg-white/10 rounded-full hover:bg-yellow-500/30 transition-colors;
+  }
+}
+
+/* Hiệu ứng mờ ảo khi chuyển trang */
+.fade-in {
+  animation: fadeIn 0.8s ease-out forwards;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
